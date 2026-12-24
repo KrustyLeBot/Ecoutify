@@ -20,6 +20,9 @@ SCREENS = {
     "fold8-open": ("1386x1836", 315),
 }
 
+# where the emulator's keyboard has its search key, as a share of the width and height
+SEARCH_KEY = {"phone": (0.92, 0.95), "fold8-folded": (0.92, 0.95), "fold5-folded": (0.92, 0.77)}
+
 
 def adb(*args: str) -> str:
     return subprocess.run(["adb", "shell", *args], capture_output=True, text=True).stdout
@@ -96,7 +99,11 @@ def main() -> int:
             tap("^Chaînes$")
             tap("^Nom d'une chaîne")
             adb("input", "text", "Hit%sthe%sRoad")
-            adb("input", "keyevent", "66")
+            if name in SEARCH_KEY:  # like a thumb would: the search key of the on-screen keyboard
+                w, h = map(int, size.split("x"))
+                adb("input", "tap", str(int(w * SEARCH_KEY[name][0])), str(int(h * SEARCH_KEY[name][1])))
+            else:
+                adb("input", "keyevent", "66")
             find("abonné")
             shot(f"{name}-1-channels")
             tap("^Hit the Road$", timeout=5, skip=1)  # the first match is the search field

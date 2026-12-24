@@ -650,13 +650,13 @@ private fun PlayerScreen(vm: MainViewModel, onClose: () -> Unit) {
         val short = maxHeight < SHORT_WINDOW
         if (maxWidth > maxHeight) {
             // Sideways or unfolded in landscape: the cover on the left, the controls on the right.
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                Box(Modifier.weight(1f).fillMaxHeight().padding(top = if (short) 16.dp else 64.dp, bottom = 16.dp), contentAlignment = Alignment.Center) {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Box(Modifier.fillMaxHeight()) { CloseButton(onClose) }
+                Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
                     Cover(track?.let { vm.coverModel(it) }, Modifier.aspectRatio(1f), corner = 20.dp)
                 }
                 Column(Modifier.weight(1.2f)) { controls(short) }
             }
-            CloseButton(onClose)
         } else {
             Column(Modifier.fillMaxSize()) {
                 CloseButton(onClose)
