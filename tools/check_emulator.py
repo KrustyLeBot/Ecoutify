@@ -10,13 +10,14 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 APP = "app.ecoutify"
-# name: (size in portrait, density)
+# name: (size in portrait, density), at 3/4 of the real pixels and density: the same layout, and Android
+# silently cuts an emulated display at 1920 pixels
 SCREENS = {
-    "phone": ("1080x2340", 480),
-    "fold5-folded": ("904x2316", 420),
-    "fold5-open": ("1812x2176", 420),
-    "fold8-folded": ("1248x1972", 480),
-    "fold8-open": ("1848x2448", 420),
+    "phone": ("810x1755", 360),
+    "fold5-folded": ("678x1737", 315),
+    "fold5-open": ("1359x1632", 315),
+    "fold8-folded": ("936x1479", 360),
+    "fold8-open": ("1386x1836", 315),
 }
 
 
@@ -44,10 +45,10 @@ def nodes() -> list[tuple[str, tuple[int, int]]]:
     return []
 
 
-def find(pattern: str, timeout: int = 40, last: bool = False):
+def find(pattern: str, timeout: int = 40, last: bool = False, skip: int = 0):
     end = time.time() + timeout
     while time.time() < end:
-        hits = [n for n in nodes() if re.search(pattern, n[0])]
+        hits = [n for n in nodes() if re.search(pattern, n[0])][skip:]
         if hits:
             return hits[-1 if last else 0]
         time.sleep(1)
@@ -98,7 +99,7 @@ def main() -> int:
             adb("input", "keyevent", "66")
             find("abonné")
             shot(f"{name}-1-channels")
-            tap("(?i)^hit the road", timeout=5, last=True)
+            tap("^Hit the Road$", timeout=5, skip=1)  # the first match is the search field
             find("^il y a|^Diffusé|· \\d+:\\d\\d")
             shot(f"{name}-2-videos")
             rotate(True)
@@ -109,7 +110,7 @@ def main() -> int:
             shot(f"{name}-4-playing-sideways")
             tap("^Suivant$", last=True)
             x, y = find("^Suivant$", last=True)[1]
-            adb("input", "tap", str(x - 500), str(y))  # the mini player, away from its buttons
+            adb("input", "tap", str(x - 350), str(y))  # the mini player, away from its buttons
             find("^Fermer$")
             shot(f"{name}-5-player-sideways")
             rotate(False)

@@ -121,8 +121,8 @@ private fun SearchField(vm: MainViewModel, modifier: Modifier) {
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = {
             // The keyboard would hide the results.
-            keyboard?.hide()
             focus.clearFocus()
+            keyboard?.hide()
             vm.search()
         }),
     )
@@ -165,6 +165,7 @@ private fun MusicResults(vm: MainViewModel) {
 
 @Composable
 private fun ChannelResults(vm: MainViewModel) {
+    val focus = LocalFocusManager.current
     Column(Modifier.fillMaxSize()) {
         if (vm.searchingChannels) LinearProgressIndicator(Modifier.fillMaxWidth())
         val channels = vm.channels
@@ -172,7 +173,12 @@ private fun ChannelResults(vm: MainViewModel) {
             channels == null -> if (!vm.searchingChannels) EmptyHint("Podcasts, émissions, vidéos… cherche une chaîne par son nom.")
             channels.isEmpty() -> if (!vm.searchingChannels) EmptyHint("Aucune chaîne trouvée.")
             else -> LazyVerticalGrid(GridCells.Adaptive(LIST_COLUMN), Modifier.fillMaxSize()) {
-                items(channels, key = { it.url }) { ChannelRow(it, selected = it == vm.openChannel) { vm.openChannel(it) } }
+                items(channels, key = { it.url }) { channel ->
+                    ChannelRow(channel, selected = channel == vm.openChannel) {
+                        focus.clearFocus() // the search field stays on screen next to the videos: close its keyboard
+                        vm.openChannel(channel)
+                    }
+                }
             }
         }
     }
