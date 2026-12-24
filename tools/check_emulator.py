@@ -1,6 +1,6 @@
-"""Drives the installed app through the channel search on an emulator, at each phone's window size, with screenshots.
+"""Drives the app through the channel search on an emulator, at each phone's window size, with screenshots.
 
-Usage: check_emulator.py <apk> <output folder>
+Usage: check_emulator.py <apk> <output folder> [screen name...]
 """
 import re
 import subprocess
@@ -78,7 +78,8 @@ def main() -> int:
     subprocess.run(["adb", "install", "-r", "-g", apk], check=True)
     adb("appops", "set", APP, "MANAGE_EXTERNAL_STORAGE", "allow")
     failed = []
-    for name, (size, density) in SCREENS.items():
+    for name in sys.argv[3:] or SCREENS:
+        size, density = SCREENS[name]
         print("==", name)
         adb("am", "force-stop", APP)
         rotate(False)

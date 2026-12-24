@@ -1,14 +1,13 @@
 package app.ecoutify.data
 
 import org.schabi.newpipe.extractor.InfoItem
+import org.schabi.newpipe.extractor.ListExtractor.InfoItemsPage
 import org.schabi.newpipe.extractor.NewPipe
-import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem
-import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabExtractor
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
-import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.MediaFormat
@@ -26,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap
 class Catalog(downloader: OkHttpDownloader) {
 
     init {
-        NewPipe.init(downloader, Localization("fr", "FR"), ContentCountry("FR"))
+        NewPipe.init(downloader, FRENCH, ContentCountry("FR"))
     }
 
     private val youtube = ServiceList.YouTube
@@ -42,7 +41,7 @@ class Catalog(downloader: OkHttpDownloader) {
         return extractor.initialPage.items.filterIsInstance<StreamInfoItem>().map(::toTrack)
     }
 
-    /** Channels of YouTube itself (any kind: podcasts, shows, music...), in YouTube's order of relevance. */
+    /** Channels of YouTube itself (any kind: podcasts, shows, music...): the exact name first, then YouTube's order. */
     fun searchChannels(query: String): List<Channel> {
         val extractor = youtube.getSearchExtractor(query, listOf(YoutubeSearchQueryHandlerFactory.CHANNELS), "")
         extractor.fetchPage()
@@ -55,7 +54,7 @@ class Catalog(downloader: OkHttpDownloader) {
                 description = it.description.orEmpty().trim(),
                 verified = it.isVerified,
             )
-        }.distinctBy { it.url }
+        }.distinctBy { it.url }.sortedByDescending { it.name.trim().equals(query.trim(), ignoreCase = true) }
     }
 
     /**
@@ -66,25 +65,23 @@ class Catalog(downloader: OkHttpDownloader) {
         val tabs = ChannelInfo.getInfo(youtube, channel.url).tabs
         fun open(name: String): ChannelPage? {
             val tab = tabs.firstOrNull { name in it.contentFilters } ?: return null
-            val info = ChannelTabInfo.getInfo(youtube, tab)
-            return channelPage(channel, tab, info.relatedItems, if (info.hasNextPage()) info.nextPage else null)
+            val extractor = youtube.getChannelTabExtractor(tab)
+            // The extractor asks YouTube in English by default, and YouTube then translates the titles.
+            extractor.forceLocalization(FRENCH)
+            extractor.fetchPage()
+            return channelPage(channel, extractor, extractor.initialPage)
         }
         return open(ChannelTabs.VIDEOS)?.takeIf { it.videos.isNotEmpty() || it.next != null }
             ?: open(ChannelTabs.LIVESTREAMS)
             ?: ChannelPage(emptyList(), null)
     }
 
-    private fun channelPage(channel: Channel, tab: ListLinkHandler, items: List<InfoItem>, nextPage: Page?): ChannelPage =
+    private fun channelPage(channel: Channel, extractor: ChannelTabExtractor, page: InfoItemsPage<InfoItem>): ChannelPage =
         ChannelPage(
-            items.filterIsInstance<StreamInfoItem>().filter(::isWatchable).map {
+            page.items.filterIsInstance<StreamInfoItem>().filter(::isWatchable).map {
                 ChannelVideo(toTrack(it).copy(artist = channel.name), it.textualUploadDate?.takeIf(String::isNotBlank))
             },
-            nextPage?.let { page ->
-                {
-                    val more = ChannelTabInfo.getMoreItems(youtube, tab, page)
-                    channelPage(channel, tab, more.items, if (more.hasNextPage()) more.nextPage else null)
-                }
-            },
+            if (page.hasNextPage()) ({ channelPage(channel, extractor, extractor.getPage(page.nextPage)) }) else null,
         )
 
     /** Not a short, not running live or scheduled, not reserved to paying members. */
@@ -208,5 +205,6 @@ class Catalog(downloader: OkHttpDownloader) {
 
     private companion object {
         const val MAX_IMPORT = 300
+        val FRENCH = Localization("fr", "FR")
     }
 }

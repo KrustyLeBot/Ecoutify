@@ -159,8 +159,10 @@ def test_channel_search(monkeypatch):
     catalog = Catalog()
     asked = []
     entry = {"channel_id": "UCxxxxxxxxxxxxxxxxxxxxxx", "channel": "Hit the Road", "channel_follower_count": 12_345}
-    monkeypatch.setattr(catalog, "_flat", lambda url, start, end: asked.append(url) or [entry, entry, {"id": "a video"}])
-    assert catalog.search_channels("farine de blé") == [CHANNEL]
+    other = {"channel_id": "UCother", "channel": "Hitting the Road"}
+    monkeypatch.setattr(catalog, "_flat", lambda url, start, end: asked.append(url) or [other, entry, entry, {"id": "a video"}])
+    assert [c.name for c in catalog.search_channels("farine de blé")] == ["Hitting the Road", "Hit the Road"]
+    assert catalog.search_channels("hit the road")[0] == CHANNEL  # the exact name comes first
     assert "search_query=farine+de+bl%C3%A9" in asked[0]
 
 
@@ -172,7 +174,7 @@ def test_channel_videos_leave_out_shorts_lives_and_members_only(monkeypatch):
         entry(26, url="https://www.youtube.com/shorts/VIDEO000026"), entry(27, live_status="is_upcoming"),
         entry(28, availability="subscriber_only"), entry(29)], 31: [entry(30)]}
     catalog = Catalog()
-    monkeypatch.setattr(catalog, "_flat", lambda url, start, end: pages[start])
+    monkeypatch.setattr(catalog, "_flat", lambda url, start, end, **_: pages[start])
     first, following = catalog.channel_videos(CHANNEL)
     assert [t.title for t in first] == [f"Ep {n}" for n in (*range(26), 29)]  # YouTube's order is kept
     assert (first[0].artist, first[0].duration, following) == ("Hit the Road", 4000, 31)
@@ -183,7 +185,7 @@ def test_channel_videos_leave_out_shorts_lives_and_members_only(monkeypatch):
 def test_channel_with_only_streams(monkeypatch):
     from yt_dlp.utils import DownloadError
 
-    def flat(url, start, end):
+    def flat(url, start, end, **_):
         if url.endswith("/videos"):
             raise DownloadError("ERROR: [youtube:tab] x: This channel does not have a videos tab")
         return [{"id": VID, "title": "Live", "duration": 7200, "live_status": "was_live"}]

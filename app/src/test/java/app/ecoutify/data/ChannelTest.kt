@@ -40,6 +40,9 @@ class ChannelTest {
                 println("LIVE   ${it.published} | ${formatDuration(it.track.durationSec)} | ${it.track.title}")
             }
             assertTrue(first.videos.isNotEmpty())
+            assertTrue(channels.first().name.equals(name, ignoreCase = true))
+            // In French: otherwise YouTube also translates the titles to English.
+            assertTrue(first.videos.first().published.orEmpty().startsWith("il y a", ignoreCase = true))
         }
         println("LIVE music: " + catalog.search("Daft Punk One More Time").take(3).joinToString { "${it.artist} - ${it.title}" })
     }

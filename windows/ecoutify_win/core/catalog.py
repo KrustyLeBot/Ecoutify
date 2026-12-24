@@ -137,31 +137,34 @@ class Catalog:
         return data.get("title") or "Playlist", unique[:MAX_IMPORT]
 
     # --- YouTube channels (yt-dlp) ---
-    def _flat(self, url: str, start: int, end: int) -> list[dict]:
+    def _flat(self, url: str, start: int, end: int, **extra) -> list[dict]:
         """Entries start..end (1-based) of a YouTube list page, without opening each of them."""
         from yt_dlp import YoutubeDL
-        with YoutubeDL(self._options(skip_download=True, extract_flat=True, playliststart=start, playlistend=end)) as ydl:
+        options = self._options(skip_download=True, extract_flat=True, playliststart=start, playlistend=end,
+                                **extra)
+        with YoutubeDL(options) as ydl:
             return [e for e in ydl.extract_info(url, download=False).get("entries") or [] if e]
 
     def search_channels(self, query: str) -> list[Channel]:
-        """Channels of YouTube itself (any kind: podcasts, shows, music...), in YouTube's order of relevance."""
+        """Channels of YouTube itself (any kind: podcasts, shows, music...): the exact name first, then YouTube's order."""
         # sp=EgIQAg== is YouTube's own "Type: Channel" filter
         entries = self._flat(f"https://www.youtube.com/results?search_query={quote_plus(query)}&sp=EgIQAg%3D%3D", 1, 20)
         found = [Channel(f"https://www.youtube.com/channel/{e['channel_id']}", e.get("channel") or e.get("title") or "",
                          e.get("channel_follower_count")) for e in entries if e.get("channel_id")]
-        return list(dict.fromkeys(found))
+        return sorted(dict.fromkeys(found), key=lambda c: c.name.strip().lower() != query.strip().lower())  # stable
 
     def channel_videos(self, channel: Channel, start: int = 1) -> tuple[list[Track], int | None]:
         """Videos of a channel from position start, newest first, without shorts (its "Videos" tab), and the
         position of the following ones (None at the end). A channel that only streams gives its past streams."""
         from yt_dlp.utils import DownloadError
         end = start + CHANNEL_PAGE - 1
+        french = {"extractor_args": {"youtube": {"lang": ["fr"]}}}  # else YouTube translates the titles to English
         try:
-            entries = self._flat(f"{channel.url}/videos", start, end)
+            entries = self._flat(f"{channel.url}/videos", start, end, **french)
         except DownloadError as e:
             if "does not have a videos tab" not in str(e):
                 raise
-            entries = self._flat(f"{channel.url}/streams", start, end)
+            entries = self._flat(f"{channel.url}/streams", start, end, **french)
         tracks = [
             Track(watch_url(e["id"]), _clean_title(e.get("title") or ""), channel.name, int(e.get("duration") or 0),
                   _best_thumb(e.get("thumbnails")))
