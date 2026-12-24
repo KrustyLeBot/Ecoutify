@@ -1,0 +1,65 @@
+name: Check on emulator
+
+# Started by hand: runs the real app against the real YouTube at the window sizes of the phones it is made for,
+# and keeps screenshots. Separate from the build, so a YouTube hiccup never blocks a release.
+
+on: workflow_dispatch
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Channel search against YouTube
+        env:
+          ECOUTIFY_LIVE: "1"
+        run: ./gradlew testReleaseUnitTest --tests '*ChannelTest*' -i --console=plain 2>&1 | grep -E 'LIVE|FAILED|PASSED|Exception|^\s+at app|error:|^e:|BUILD'; exit ${PIPESTATUS[0]}
+      - name: Same on the Windows side
+        if: always()
+        run: |
+          pip install -q yt-dlp ytmusicapi requests
+          cd windows && python - <<'PY'
+          from ecoutify_win.core.catalog import Catalog
+          c = Catalog()
+          for name in ("Hit the Road", "Farine de blé"):
+              channels = c.search_channels(name)
+              print(name, "->", [(x.name, x.subscribers) for x in channels])
+              videos, following = c.channel_videos(channels[0])
+              more = c.channel_videos(channels[0], following)[0] if following else []
+              print(len(videos), len(more), [(t.title, t.duration) for t in videos[:4]])
+              assert videos
+          PY
+
+  screens:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew assembleRelease --console=plain -q
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: python3 tools/check_emulator.py app/build/outputs/apk/release/app-release.apk shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: shots
+          retention-days: 7

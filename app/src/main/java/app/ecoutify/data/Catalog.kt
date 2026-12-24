@@ -1,16 +1,25 @@
 package app.ecoutify.data
 
+import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.channel.ChannelInfo
+import org.schabi.newpipe.extractor.channel.ChannelInfoItem
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
+import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
+import org.schabi.newpipe.extractor.stream.ContentAvailability
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.stream.StreamType
 import java.util.concurrent.ConcurrentHashMap
 
 /** Access to the YouTube / YouTube Music catalog through NewPipeExtractor. Blocking calls: run off the UI thread. */
@@ -32,6 +41,59 @@ class Catalog(downloader: OkHttpDownloader) {
         extractor.fetchPage()
         return extractor.initialPage.items.filterIsInstance<StreamInfoItem>().map(::toTrack)
     }
+
+    /** Channels of YouTube itself (any kind: podcasts, shows, music...), in YouTube's order of relevance. */
+    fun searchChannels(query: String): List<Channel> {
+        val extractor = youtube.getSearchExtractor(query, listOf(YoutubeSearchQueryHandlerFactory.CHANNELS), "")
+        extractor.fetchPage()
+        return extractor.initialPage.items.filterIsInstance<ChannelInfoItem>().map {
+            Channel(
+                url = it.url,
+                name = it.name,
+                avatar = bestThumbnail(it.thumbnails),
+                subscribers = it.subscriberCount,
+                description = it.description.orEmpty().trim(),
+                verified = it.isVerified,
+            )
+        }.distinctBy { it.url }
+    }
+
+    /**
+     * The newest videos of [channel], without shorts: its "Videos" tab, which YouTube sorts from newest to oldest
+     * and keeps apart from shorts. A channel that only streams has its past streams listed instead.
+     */
+    fun channelVideos(channel: Channel): ChannelPage {
+        val tabs = ChannelInfo.getInfo(youtube, channel.url).tabs
+        fun open(name: String): ChannelPage? {
+            val tab = tabs.firstOrNull { name in it.contentFilters } ?: return null
+            val info = ChannelTabInfo.getInfo(youtube, tab)
+            return channelPage(channel, tab, info.relatedItems, if (info.hasNextPage()) info.nextPage else null)
+        }
+        return open(ChannelTabs.VIDEOS)?.takeIf { it.videos.isNotEmpty() || it.next != null }
+            ?: open(ChannelTabs.LIVESTREAMS)
+            ?: ChannelPage(emptyList(), null)
+    }
+
+    private fun channelPage(channel: Channel, tab: ListLinkHandler, items: List<InfoItem>, nextPage: Page?): ChannelPage =
+        ChannelPage(
+            items.filterIsInstance<StreamInfoItem>().filter(::isWatchable).map {
+                ChannelVideo(toTrack(it).copy(artist = channel.name), it.textualUploadDate?.takeIf(String::isNotBlank))
+            },
+            nextPage?.let { page ->
+                {
+                    val more = ChannelTabInfo.getMoreItems(youtube, tab, page)
+                    channelPage(channel, tab, more.items, if (more.hasNextPage()) more.nextPage else null)
+                }
+            },
+        )
+
+    /** Not a short, not running live or scheduled, not reserved to paying members. */
+    private fun isWatchable(i: StreamInfoItem): Boolean =
+        !i.isShortFormContent &&
+            i.streamType != StreamType.LIVE_STREAM && i.streamType != StreamType.AUDIO_LIVE_STREAM &&
+            i.contentAvailability != ContentAvailability.MEMBERSHIP &&
+            i.contentAvailability != ContentAvailability.PAID &&
+            i.contentAvailability != ContentAvailability.UPCOMING
 
     /** Any YouTube video (not only songs) as a track. */
     private fun video(watchUrl: String): Track {

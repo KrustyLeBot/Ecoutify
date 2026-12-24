@@ -5,6 +5,7 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +15,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import app.ecoutify.data.Channel
+import app.ecoutify.data.ChannelPage
+import app.ecoutify.data.ChannelVideo
 import app.ecoutify.data.Downloads
 import app.ecoutify.EcoutifyApp
 import app.ecoutify.data.Playlist
@@ -28,6 +32,7 @@ import app.ecoutify.widget.PlaylistWidgetProvider
 import app.ecoutify.widget.Shortcuts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -234,9 +239,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Search & recommendations ---
+    enum class SearchMode { MUSIC, CHANNELS }
+
+    var searchMode by mutableStateOf(SearchMode.MUSIC)
+        private set
+    /** What the current [results] / [channels] were searched for. */
+    private var musicQuery = ""
+    private var channelQuery = ""
+
+    /** Switches between music and channels; what is typed is searched there too if it was not yet. */
+    fun selectSearchMode(mode: SearchMode) {
+        if (searchMode == mode) return
+        searchMode = mode
+        val q = query.trim()
+        if (online && q.isNotEmpty() && q != (if (mode == SearchMode.MUSIC) musicQuery else channelQuery)) search()
+    }
+
     fun search() {
         val q = query.trim()
         if (q.isEmpty()) return
+        if (findVideoLink(q) != null) searchMode = SearchMode.MUSIC // a link gives that one video
+        if (searchMode == SearchMode.CHANNELS) searchChannels(q) else searchMusic(q)
+    }
+
+    private fun searchMusic(q: String) {
+        musicQuery = q
         searching = true
         viewModelScope.launch {
             try {
@@ -246,6 +273,96 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 message = "Recherche impossible : ${e.message}"
             } finally {
                 searching = false
+            }
+        }
+    }
+
+    // --- Channels ---
+    /** Channels found, null before the first search. */
+    var channels by mutableStateOf<List<Channel>?>(null)
+        private set
+    var searchingChannels by mutableStateOf(false)
+        private set
+    private var channelSearchJob: Job? = null
+
+    /** The channel whose videos are shown, null when none is open. */
+    var openChannel by mutableStateOf<Channel?>(null)
+        private set
+    var channelVideos by mutableStateOf<List<ChannelVideo>>(emptyList())
+        private set
+    var loadingVideos by mutableStateOf(false)
+        private set
+    /** The last load failed: the list offers a retry instead of loading by itself. */
+    var videosFailed by mutableStateOf(false)
+        private set
+    /** Older videos remain to be loaded. */
+    var moreVideos by mutableStateOf(false)
+        private set
+    /** Scroll position in [channelVideos]; kept here so folding or rotating the phone does not lose it. */
+    var channelGrid = LazyGridState()
+        private set
+    private var loadNextVideos: (() -> ChannelPage)? = null
+    private var videosJob: Job? = null
+
+    private fun searchChannels(q: String) {
+        channelQuery = q
+        closeChannel()
+        channelSearchJob?.cancel()
+        searchingChannels = true
+        channelSearchJob = viewModelScope.launch {
+            try {
+                channels = withContext(Dispatchers.IO) { app.catalog.searchChannels(q) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                channelQuery = "" // lets a tab switch try again
+                message = "Recherche impossible : ${e.message}"
+            } finally {
+                if (isActive) searchingChannels = false // otherwise a newer search has taken over
+            }
+        }
+    }
+
+    /** Opens [channel] on its newest videos. */
+    fun openChannel(channel: Channel) {
+        if (openChannel == channel) return
+        closeChannel()
+        openChannel = channel
+        channelGrid = LazyGridState()
+        loadNextVideos = { app.catalog.channelVideos(channel) }
+        moreVideos = true
+        loadMoreVideos()
+    }
+
+    fun closeChannel() {
+        videosJob?.cancel()
+        openChannel = null
+        channelVideos = emptyList()
+        loadNextVideos = null
+        moreVideos = false
+        loadingVideos = false
+        videosFailed = false
+    }
+
+    /** Loads the first or the following (older) videos of the open channel. */
+    fun loadMoreVideos() {
+        val load = loadNextVideos ?: return
+        if (loadingVideos) return
+        loadingVideos = true
+        videosFailed = false
+        videosJob = viewModelScope.launch {
+            try {
+                val page = withContext(Dispatchers.IO) { load() }
+                channelVideos = (channelVideos + page.videos).distinctBy { it.track.url }
+                loadNextVideos = page.next
+                moreVideos = page.next != null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                videosFailed = true
+                message = "Vidéos indisponibles : ${e.message}"
+            } finally {
+                if (isActive) loadingVideos = false
             }
         }
     }
@@ -261,6 +378,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cleaned = findVideoLink(raw) ?: raw.replace(Regex("https?://\\S+"), " ").replace(" - ", " ").replace(Regex("\\s+"), " ").trim()
         if (cleaned.isEmpty()) return
         query = cleaned
+        searchMode = SearchMode.MUSIC
         shareRequest++
         search()
     }
@@ -306,6 +424,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     message = "Morceau non reconnu"
                 } else {
                     query = listOf(match.title, match.artist).filter { it.isNotEmpty() }.joinToString(" ")
+                    searchMode = SearchMode.MUSIC
                     message = "Trouvé : ${match.title}" + if (match.artist.isNotEmpty()) " — ${match.artist}" else ""
                     search()
                 }

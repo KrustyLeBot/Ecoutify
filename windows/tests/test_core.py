@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 from ecoutify_win.core.catalog import Catalog, _seconds, looks_like_music, track_from_ytmusic
-from ecoutify_win.core.models import Playlist, Track, find_video_link, normalize_url, video_id
+from ecoutify_win.core.models import Channel, Playlist, Track, find_video_link, format_duration, format_subscribers, normalize_url, video_id
 from ecoutify_win.core.recommender import recommend
 from ecoutify_win.core.store import Store, track_from_file
 from ecoutify_win.services.updater import parse_release
@@ -150,3 +150,50 @@ def test_release_parsing():
 def test_release_digest_is_read():
     data = {"name": "Ecoutify build 7", "assets": [{"name": "Ecoutify.exe", "browser_download_url": "b", "size": 3, "digest": "sha256:ABCDEF"}]}
     assert parse_release(data).sha256 == "abcdef"
+
+
+CHANNEL = Channel("https://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx", "Hit the Road", 12_345)
+
+
+def test_channel_search(monkeypatch):
+    catalog = Catalog()
+    asked = []
+    entry = {"channel_id": "UCxxxxxxxxxxxxxxxxxxxxxx", "channel": "Hit the Road", "channel_follower_count": 12_345}
+    monkeypatch.setattr(catalog, "_flat", lambda url, start, end: asked.append(url) or [entry, entry, {"id": "a video"}])
+    assert catalog.search_channels("farine de blé") == [CHANNEL]
+    assert "search_query=farine+de+bl%C3%A9" in asked[0]
+
+
+def test_channel_videos_leave_out_shorts_lives_and_members_only(monkeypatch):
+    def entry(n, **extra):
+        return {"id": f"VIDEO{n:06d}", "url": f"https://www.youtube.com/watch?v=VIDEO{n:06d}", "title": f"Ep {n}", "duration": 4000.0, **extra}
+
+    pages = {1: [entry(n) for n in range(26)] + [
+        entry(26, url="https://www.youtube.com/shorts/VIDEO000026"), entry(27, live_status="is_upcoming"),
+        entry(28, availability="subscriber_only"), entry(29)], 31: [entry(30)]}
+    catalog = Catalog()
+    monkeypatch.setattr(catalog, "_flat", lambda url, start, end: pages[start])
+    first, following = catalog.channel_videos(CHANNEL)
+    assert [t.title for t in first] == [f"Ep {n}" for n in (*range(26), 29)]  # YouTube's order is kept
+    assert (first[0].artist, first[0].duration, following) == ("Hit the Road", 4000, 31)
+    last, following = catalog.channel_videos(CHANNEL, following)
+    assert [t.title for t in last] == ["Ep 30"] and following is None
+
+
+def test_channel_with_only_streams(monkeypatch):
+    from yt_dlp.utils import DownloadError
+
+    def flat(url, start, end):
+        if url.endswith("/videos"):
+            raise DownloadError("ERROR: [youtube:tab] x: This channel does not have a videos tab")
+        return [{"id": VID, "title": "Live", "duration": 7200, "live_status": "was_live"}]
+
+    catalog = Catalog()
+    monkeypatch.setattr(catalog, "_flat", flat)
+    assert [t.title for t in catalog.channel_videos(CHANNEL)[0]] == ["Live"]
+
+
+def test_formats():
+    assert [format_duration(s) for s in (0, 201, 3723)] == ["", "3:21", "1:02:03"]
+    assert [format_subscribers(n) for n in (None, 1, 950, 12_345, 123_456, 1_250_000)] == [
+        "", "1 abonné", "950 abonnés", "12,3 k abonnés", "123 k abonnés", "1,2 M d'abonnés"]

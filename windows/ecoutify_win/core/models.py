@@ -61,6 +61,14 @@ class Track:
 
 
 @dataclass(frozen=True)
+class Channel:
+    """A YouTube channel found by the channel search; subscribers is None when unknown."""
+    url: str
+    name: str
+    subscribers: int | None = None
+
+
+@dataclass(frozen=True)
 class Playlist:
     id: str
     name: str
@@ -86,4 +94,20 @@ class Playlist:
 def format_duration(seconds: int) -> str:
     if seconds <= 0:
         return ""
+    if seconds >= 3600:
+        return f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
     return f"{seconds // 60}:{seconds % 60:02d}"
+
+
+def format_subscribers(count: int | None) -> str:
+    """'950 abonnés', '12,3 k abonnés', "1,2 M d'abonnés" (the same wording as on Android)."""
+    if count is None:
+        return ""
+
+    def short(unit: int) -> str:
+        tenths = count // (unit // 10)
+        return str(tenths // 10) if tenths >= 1_000 or tenths % 10 == 0 else f"{tenths // 10},{tenths % 10}"
+
+    if count < 1_000:
+        return f"{count} abonné{'s' if count > 1 else ''}"
+    return f"{short(1_000)} k abonnés" if count < 1_000_000 else f"{short(1_000_000)} M d'abonnés"

@@ -34,6 +34,8 @@ def _stylesheet(c: dict) -> str:
     QTreeWidget, QListWidget {{ border: none; outline: 0; }}
     QTreeWidget::item {{ padding: 3px 0; }}
     QHeaderView::section {{ background: {c['bg']}; color: {c['dim']}; border: none; padding: 6px; }}
+    QTabBar::tab {{ background: transparent; color: {c['dim']}; padding: 8px 18px; border-bottom: 2px solid transparent; }}
+    QTabBar::tab:selected {{ color: {c['accent']}; border-bottom: 2px solid {c['accent']}; }}
     QPushButton {{ background: transparent; color: {c['accent']}; border: none; border-radius: 18px; padding: 8px 16px; }}
     QPushButton:hover {{ background: {c['high']}; }}
     QPushButton#primary {{ background: {c['accent']}; color: {c['on_accent']}; }}

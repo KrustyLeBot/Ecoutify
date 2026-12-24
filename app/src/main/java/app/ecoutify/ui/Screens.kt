@@ -29,12 +29,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -60,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.ecoutify.data.Playlist
 import app.ecoutify.data.Track
+import app.ecoutify.data.formatDuration
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 
@@ -69,10 +73,17 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     Library("Bibliothèque", Icons.Default.LibraryMusic),
 }
 
-private fun formatTime(ms: Long): String {
-    val s = (ms / 1000).coerceAtLeast(0)
-    return "%d:%02d".format(s / 60, s % 60)
-}
+private fun formatTime(ms: Long): String = formatDuration(ms / 1000)
+
+/** The window is too short for stacked bars (a phone or a folded phone held sideways): screens drop their big title. */
+internal val LocalShortWindow = compositionLocalOf { false }
+private val SHORT_WINDOW = 500.dp
+
+/** Lists get a second column once the window fits two rows of this width (unfolded screens). */
+internal val LIST_COLUMN = 340.dp
+
+private val barInsets: WindowInsets
+    @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
 
 @Composable
 fun EcoutifyScreen(vm: MainViewModel) {
@@ -97,39 +108,66 @@ fun EcoutifyScreen(vm: MainViewModel) {
     BackHandler(enabled = showPlayer) { showPlayer = false }
     BackHandler(enabled = showSettings && !showPlayer) { showSettings = false }
     BackHandler(enabled = !showPlayer && tab == Tab.Library && openList != null) { openList = null }
+    BackHandler(enabled = !showPlayer && !showSettings && tab == Tab.Search && vm.searchMode == MainViewModel.SearchMode.CHANNELS && vm.openChannel != null) {
+        vm.closeChannel()
+    }
+    fun select(target: Tab) {
+        if (tab == target && target == Tab.Library) openList = null
+        tab = target
+    }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            snackbarHost = { SnackbarHost(snackbar) },
-            bottomBar = {
-                Column {
-                    MiniPlayer(vm, onOpen = { showPlayer = true })
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        // The layout follows the real window, never the device: folded, unfolded, sideways, split screen.
+        val short = maxHeight < SHORT_WINDOW && maxWidth > maxHeight
+        CompositionLocalProvider(LocalShortWindow provides short) {
+            Row(Modifier.fillMaxSize()) {
+                if (short) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        windowInsets = barInsets.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start),
+                    ) {
+                        Spacer(Modifier.weight(1f))
                         Tab.entries.forEach {
-                            NavigationBarItem(
-                                selected = tab == it,
-                                onClick = {
-                                    if (tab == it && it == Tab.Library) openList = null
-                                    tab = it
-                                },
-                                icon = { Icon(it.icon, it.label) },
-                                label = { Text(it.label) },
+                            NavigationRailItem(
+                                selected = tab == it, onClick = { select(it) },
+                                icon = { Icon(it.icon, it.label) }, label = { Text(it.label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
                             )
                         }
+                        Spacer(Modifier.weight(1f))
                     }
                 }
-            },
-        ) { padding ->
-            Column(Modifier.padding(padding).fillMaxSize()) {
-                if (!vm.storageOk) StorageBanner()
-                if (!vm.online) SuiteBanner("Seuls les titres téléchargés sont lisibles.", title = "Hors ligne", icon = Icons.Default.WifiOff)
-                if (vm.syncing) SuiteBanner("Playlists en lecture seule le temps de la synchro.", title = "Synchronisation", icon = Icons.Default.Sync, progress = -1f)
-                UpdateBanner(vm.updates)
-                when (tab) {
-                    Tab.Home -> HomeScreen(vm)
-                    Tab.Search -> SearchScreen(vm)
-                    Tab.Library -> LibraryScreen(vm, openList, onSettings = { showSettings = true }) { openList = it }
+                Scaffold(
+                    modifier = Modifier.weight(1f),
+                    containerColor = Color.Transparent,
+                    contentWindowInsets = if (short) barInsets.only(WindowInsetsSides.Vertical + WindowInsetsSides.End) else barInsets,
+                    snackbarHost = { SnackbarHost(snackbar) },
+                    bottomBar = {
+                        if (short) {
+                            MiniPlayer(vm, barInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.End), onOpen = { showPlayer = true })
+                        } else Column {
+                            MiniPlayer(vm, onOpen = { showPlayer = true })
+                            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                                Tab.entries.forEach {
+                                    NavigationBarItem(
+                                        selected = tab == it, onClick = { select(it) },
+                                        icon = { Icon(it.icon, it.label) }, label = { Text(it.label) },
+                                    )
+                                }
+                            }
+                        }
+                    },
+                ) { padding ->
+                    Column(Modifier.padding(padding).fillMaxSize()) {
+                        if (!vm.storageOk) StorageBanner()
+                        if (!vm.online) SuiteBanner("Seuls les titres téléchargés sont lisibles.", title = "Hors ligne", icon = Icons.Default.WifiOff)
+                        if (vm.syncing) SuiteBanner("Playlists en lecture seule le temps de la synchro.", title = "Synchronisation", icon = Icons.Default.Sync, progress = -1f)
+                        UpdateBanner(vm.updates)
+                        when (tab) {
+                            Tab.Home -> HomeScreen(vm)
+                            Tab.Search -> SearchScreen(vm)
+                            Tab.Library -> LibraryScreen(vm, openList, onSettings = { showSettings = true }) { openList = it }
+                        }
+                    }
                 }
             }
         }
@@ -194,13 +232,14 @@ private fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ScreenTitle(title: String, subtitle: String? = null, actions: @Composable RowScope.() -> Unit = {}) {
+internal fun ScreenTitle(title: String, subtitle: String? = null, actions: @Composable RowScope.() -> Unit = {}) {
+    val short = LocalShortWindow.current
     Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = if (short) 4.dp else 20.dp, bottom = if (short) 0.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+            Text(title, style = if (short) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
             if (subtitle != null) {
                 Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -227,54 +266,6 @@ private fun HomeScreen(vm: MainViewModel) {
             EmptyHint(if (vm.online) "Aucune suggestion pour l'instant." else "Les suggestions reviendront avec la connexion.")
         }
         TrackList(vm, vm.recommendations)
-    }
-}
-
-// ---------------------------------------------------------------- Search
-
-@Composable
-private fun SearchScreen(vm: MainViewModel) {
-    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) vm.recognize()
-    }
-    Column(Modifier.fillMaxSize()) {
-        ScreenTitle("Recherche") {
-            IconButton(onClick = { askMic.launch(android.Manifest.permission.RECORD_AUDIO) }) {
-                if (vm.listening != null) Icon(Icons.Default.Stop, "Arrêter l'écoute")
-                else Icon(Icons.Default.Mic, "Quel est ce morceau ?")
-            }
-        }
-        OutlinedTextField(
-            value = vm.query,
-            onValueChange = { vm.query = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            placeholder = { Text("Titre, artiste ou lien YouTube") },
-            singleLine = true,
-            shape = RoundedCornerShape(28.dp),
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            trailingIcon = {
-                if (vm.query.isNotEmpty()) {
-                    IconButton(onClick = { vm.query = "" }) { Icon(Icons.Default.Close, "Effacer") }
-                }
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { vm.search() }),
-        )
-        Spacer(Modifier.height(8.dp))
-        when (vm.listening) {
-            MainViewModel.Listening.RECORDING -> {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                EmptyHint("Écoute en cours… approche le téléphone de la musique.")
-            }
-            MainViewModel.Listening.IDENTIFYING -> {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                EmptyHint("Identification…")
-            }
-            null -> Unit
-        }
-        if (vm.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (!vm.online) EmptyHint("La recherche nécessite une connexion.")
-        TrackList(vm, vm.results)
     }
 }
 
@@ -414,21 +405,23 @@ private fun Cover(model: String?, modifier: Modifier, corner: Dp = 8.dp) {
 }
 
 @Composable
-private fun EmptyHint(text: String) {
+internal fun EmptyHint(text: String) {
     Text(text, Modifier.padding(horizontal = 20.dp, vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
-private fun TrackList(vm: MainViewModel, tracks: List<Track>, playlist: Playlist? = null) {
-    LazyColumn(Modifier.fillMaxSize()) {
+internal fun TrackList(vm: MainViewModel, tracks: List<Track>, playlist: Playlist? = null) {
+    LazyVerticalGrid(GridCells.Adaptive(LIST_COLUMN), Modifier.fillMaxSize()) {
         itemsIndexed(tracks, key = { i, t -> "${t.url}#$i" }) { index, track ->
             TrackRow(vm, track, tracks, index, playlist)
         }
     }
 }
 
+/** One track. With [published] (videos of a channel) the row has a wide thumbnail, a two-line title and the date instead of the artist. */
 @Composable
-private fun TrackRow(vm: MainViewModel, track: Track, queue: List<Track>, index: Int, playlist: Playlist?) {
+internal fun TrackRow(vm: MainViewModel, track: Track, queue: List<Track>, index: Int, playlist: Playlist?, published: String? = null) {
+    val video = published != null
     val downloaded = vm.isDownloaded(track)
     val progress = vm.downloading[track.url]
     val playing = vm.player.current?.url == track.url
@@ -443,7 +436,7 @@ private fun TrackRow(vm: MainViewModel, track: Track, queue: List<Track>, index:
             .padding(start = 20.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+        Box(if (video) Modifier.size(112.dp, 63.dp) else Modifier.size(52.dp), contentAlignment = Alignment.Center) {
             Cover(vm.coverModel(track), Modifier.fillMaxSize())
             if (playing) {
                 Box(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
@@ -454,12 +447,12 @@ private fun TrackRow(vm: MainViewModel, track: Track, queue: List<Track>, index:
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                track.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyLarge,
+                track.title, maxLines = if (video) 2 else 1, overflow = TextOverflow.Ellipsis,
+                style = if (video) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
                 color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                listOf(track.artist, if (track.durationSec > 0) formatTime(track.durationSec * 1000) else "")
+                listOf(published ?: track.artist, if (track.durationSec > 0) formatTime(track.durationSec * 1000) else "")
                     .filter { it.isNotBlank() }.joinToString(" · "),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -573,12 +566,12 @@ private fun rememberProgress(vm: MainViewModel): State<Pair<Long, Long>> {
 }
 
 @Composable
-private fun MiniPlayer(vm: MainViewModel, onOpen: () -> Unit) {
+private fun MiniPlayer(vm: MainViewModel, insets: WindowInsets = WindowInsets(0), onOpen: () -> Unit) {
     val player = vm.player
     val track = player.current ?: return
     val (pos, dur) = rememberProgress(vm).value
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.clickable(onClick = onOpen)) {
-        Column {
+        Column(Modifier.windowInsetsPadding(insets)) {
             LinearProgressIndicator(
                 progress = { if (dur > 0) pos.toFloat() / dur else 0f },
                 modifier = Modifier.fillMaxWidth().height(2.dp),
@@ -608,26 +601,14 @@ private fun PlayerScreen(vm: MainViewModel, onClose: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
 
-    Column(
-        Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.background)))
-            .systemBarsPadding()
-            .padding(horizontal = 24.dp),
-    ) {
-        IconButton(onClick = onClose, Modifier.padding(top = 8.dp)) {
-            Icon(Icons.Default.KeyboardArrowDown, "Fermer", Modifier.size(32.dp))
-        }
-        Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-            Cover(track?.let { vm.coverModel(it) }, Modifier.aspectRatio(1f), corner = 20.dp)
-        }
-        Spacer(Modifier.height(16.dp))
+    val controls: @Composable ColumnScope.(Boolean) -> Unit = { short ->
         Text(
-            track?.title ?: "Rien en lecture", style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            track?.title ?: "Rien en lecture", style = if (short) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold, maxLines = if (short) 2 else 3, overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(6.dp))
         Text(track?.artist.orEmpty(), style = MaterialTheme.typography.titleMedium, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(if (short) 8.dp else 28.dp))
         Slider(
             value = dragging ?: if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f,
             onValueChange = { dragging = it },
@@ -639,7 +620,7 @@ private fun PlayerScreen(vm: MainViewModel, onClose: () -> Unit) {
             Spacer(Modifier.weight(1f))
             Text(formatTime(dur), style = MaterialTheme.typography.bodySmall, color = dim)
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(if (short) 4.dp else 16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = player::previous, Modifier.size(56.dp)) {
                 Icon(Icons.Default.SkipPrevious, "Précédent", Modifier.size(36.dp))
@@ -657,6 +638,42 @@ private fun PlayerScreen(vm: MainViewModel, onClose: () -> Unit) {
                 Icon(Icons.Default.SkipNext, "Suivant", Modifier.size(36.dp))
             }
         }
-        Spacer(Modifier.height(48.dp))
+    }
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.background)))
+            // taps must not reach the screen underneath
+            .clickable(remember { MutableInteractionSource() }, indication = null) {}
+            .windowInsetsPadding(barInsets)
+            .padding(horizontal = 24.dp),
+    ) {
+        val short = maxHeight < SHORT_WINDOW
+        if (maxWidth > maxHeight) {
+            // Sideways or unfolded in landscape: the cover on the left, the controls on the right.
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                Box(Modifier.weight(1f).fillMaxHeight().padding(top = if (short) 16.dp else 64.dp, bottom = 16.dp), contentAlignment = Alignment.Center) {
+                    Cover(track?.let { vm.coverModel(it) }, Modifier.aspectRatio(1f), corner = 20.dp)
+                }
+                Column(Modifier.weight(1.2f)) { controls(short) }
+            }
+            CloseButton(onClose)
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                CloseButton(onClose)
+                Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                    Cover(track?.let { vm.coverModel(it) }, Modifier.aspectRatio(1f), corner = 20.dp)
+                }
+                Spacer(Modifier.height(16.dp))
+                controls(false)
+                Spacer(Modifier.height(48.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CloseButton(onClose: () -> Unit) {
+    IconButton(onClick = onClose, Modifier.padding(top = 8.dp)) {
+        Icon(Icons.Default.KeyboardArrowDown, "Fermer", Modifier.size(32.dp))
     }
 }

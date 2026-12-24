@@ -7,7 +7,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import QApplication
 
-from ecoutify_win.core.models import Track
+from ecoutify_win.core.models import Channel, Track
 
 
 class FakeConfig:
@@ -18,6 +18,13 @@ class FakeConfig:
 class FakeCatalog:
     def search(self, q):
         return [Track("https://www.youtube.com/watch?v=SEARCH00001", "Hit", "Star", 200)]
+
+    def search_channels(self, q):
+        return [Channel("https://www.youtube.com/channel/A", q, 12_345), Channel("https://www.youtube.com/channel/B", "Other")]
+
+    def channel_videos(self, channel, start=1):
+        track = Track(f"https://www.youtube.com/watch?v=VIDEO{start:06d}", f"{channel.name} {start}", channel.name, 4000)
+        return [track], start + 30 if start == 1 else None
 
     def similar(self, url):
         return []
@@ -100,3 +107,31 @@ def test_update_toast_is_shown_and_pinned_top_right(window):
     toast.place()
     assert toast.isVisible() and toast.x() + toast.width() <= window.width()
     assert "build" in toast.text.text()
+
+
+def test_channel_search_lists_channels_then_their_videos(window, app, monkeypatch):
+    import time
+
+    def wait(condition):
+        limit = time.time() + 5
+        while not condition() and time.time() < limit:
+            app.processEvents()
+            time.sleep(0.01)
+        assert condition()
+
+    monkeypatch.setattr(window.ctx, "online", lambda: True)
+    page = window.search
+    page.input.setText("Hit the Road")
+    page.search()
+    wait(lambda: page.table.topLevelItemCount() == 1)  # the music search is untouched
+    page.modes.setCurrentIndex(1)  # searches the same words among the channels
+    wait(lambda: page.channels.count() == 2)
+    assert page.channels.item(0).text() == "Hit the Road\n12,3 k abonnés"
+    page.channels.setCurrentRow(0)
+    wait(lambda: page.videos.topLevelItemCount() == 1)
+    assert page.videos.topLevelItem(0).text(2) == "1:06:40" and not page.more.isHidden()
+    page.more.click()
+    wait(lambda: page.videos.topLevelItemCount() == 2)
+    assert [t.title for t in page.videos.tracks] == ["Hit the Road 1", "Hit the Road 31"] and page.more.isHidden()
+    page.channels.setCurrentRow(1)
+    wait(lambda: [t.title for t in page.videos.tracks] == ["Other 1"])
