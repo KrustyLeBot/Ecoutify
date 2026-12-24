@@ -22,6 +22,7 @@ import app.ecoutify.sync.SyncState
 import app.ecoutify.sync.SynchrotronClient
 import app.ecoutify.suite.SuiteUpdates
 import app.ecoutify.data.Track
+import app.ecoutify.data.findVideoLink
 import app.ecoutify.playback.PlayerConnection
 import app.ecoutify.widget.PlaylistWidgetProvider
 import app.ecoutify.widget.Shortcuts
@@ -249,7 +250,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Searches for text shared from another app (links and the " - " separator are dropped). */
+    /** Searches for text shared from another app: a YouTube video link as is, else the text without links and " - ". */
     fun searchShared(raw: String) {
         val link = Regex("https?://\\S+").find(raw)?.value
         if (link != null && link.contains("/playlist?") && link.contains("list=")) {
@@ -257,7 +258,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             shareRequest++
             return
         }
-        val cleaned = raw.replace(Regex("https?://\\S+"), " ").replace(" - ", " ").replace(Regex("\\s+"), " ").trim()
+        val cleaned = findVideoLink(raw) ?: raw.replace(Regex("https?://\\S+"), " ").replace(" - ", " ").replace(Regex("\\s+"), " ").trim()
         if (cleaned.isEmpty()) return
         query = cleaned
         shareRequest++

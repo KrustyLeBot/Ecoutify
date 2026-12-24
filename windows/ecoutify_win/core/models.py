@@ -7,6 +7,11 @@ from typing import Any
 
 _VIDEO_ID = re.compile(r"[?&]v=([A-Za-z0-9_-]{11})")
 
+_VIDEO_LINK = re.compile(
+    r"(?:youtube\.com/(?:watch/?\?(?:[^\s#]*&)?v=|shorts/|live/|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])",
+    re.IGNORECASE,
+)
+
 
 def video_id(url: str) -> str | None:
     match = _VIDEO_ID.search(url)
@@ -21,6 +26,12 @@ def normalize_url(url: str) -> str:
     """Canonical watch URL, so the same video always has the same URL (YouTube Music links use another host)."""
     vid = video_id(url)
     return watch_url(vid) if vid else url
+
+
+def find_video_link(text: str) -> str | None:
+    """Canonical watch URL of the first YouTube / YouTube Music video link found in text (any link form), or None."""
+    match = _VIDEO_LINK.search(text)
+    return watch_url(match.group(1)) if match else None
 
 
 @dataclass(frozen=True)

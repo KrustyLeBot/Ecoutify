@@ -67,7 +67,7 @@ class SearchPage(QWidget):
         self.ctx = ctx
         row, _, _ = _header("Recherche")
         self.input = QLineEdit()
-        self.input.setPlaceholderText("Titre, artiste…")
+        self.input.setPlaceholderText("Titre, artiste ou lien YouTube")
         self.input.returnPressed.connect(self.search)
         self.table = TrackTable(ctx)
         self.table.play_requested.connect(ctx.player.play_queue)

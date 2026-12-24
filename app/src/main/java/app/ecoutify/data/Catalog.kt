@@ -23,13 +23,26 @@ class Catalog(downloader: OkHttpDownloader) {
     private val youtube = ServiceList.YouTube
     private val urlCache = ConcurrentHashMap<String, Pair<Long, Pair<String, String>>>()
 
-    /** Search restricted to songs (the "YouTube Music – Songs" filter). */
+    /** Search restricted to songs (the "YouTube Music – Songs" filter); a video link gives that one video. */
     fun search(query: String): List<Track> {
+        findVideoLink(query)?.let { return listOf(video(it)) }
         val extractor = youtube.getSearchExtractor(
             query, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS), ""
         )
         extractor.fetchPage()
         return extractor.initialPage.items.filterIsInstance<StreamInfoItem>().map(::toTrack)
+    }
+
+    /** Any YouTube video (not only songs) as a track. */
+    private fun video(watchUrl: String): Track {
+        val info = StreamInfo.getInfo(youtube, watchUrl)
+        return Track(
+            url = watchUrl,
+            title = cleanTitle(info.name),
+            artist = cleanArtist(info.uploaderName),
+            durationSec = info.duration,
+            thumbnail = bestThumbnail(info.thumbnails),
+        )
     }
 
     /**
@@ -117,10 +130,13 @@ class Catalog(downloader: OkHttpDownloader) {
     private fun toTrack(i: StreamInfoItem) = Track(
         url = normalizeUrl(i.url),
         title = cleanTitle(i.name),
-        artist = i.uploaderName.orEmpty().removeSuffix(" - Topic").removeSuffix("VEVO").trim(),
+        artist = cleanArtist(i.uploaderName),
         durationSec = i.duration,
         thumbnail = bestThumbnail(i.thumbnails),
     )
+
+    private fun cleanArtist(uploader: String?): String =
+        uploader.orEmpty().removeSuffix(" - Topic").removeSuffix("VEVO").trim()
 
     /** Strips "(Official Video)", "[Lyrics]"… from YouTube titles. */
     private fun cleanTitle(raw: String): String {

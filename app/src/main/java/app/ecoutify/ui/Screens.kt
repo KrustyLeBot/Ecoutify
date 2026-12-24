@@ -248,7 +248,7 @@ private fun SearchScreen(vm: MainViewModel) {
             value = vm.query,
             onValueChange = { vm.query = it },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            placeholder = { Text("Titre, artiste…") },
+            placeholder = { Text("Titre, artiste ou lien YouTube") },
             singleLine = true,
             shape = RoundedCornerShape(28.dp),
             leadingIcon = { Icon(Icons.Default.Search, null) },

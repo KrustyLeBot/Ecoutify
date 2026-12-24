@@ -1,8 +1,8 @@
 import json
 from pathlib import Path
 
-from ecoutify_win.core.catalog import _seconds, looks_like_music, track_from_ytmusic
-from ecoutify_win.core.models import Playlist, Track, normalize_url, video_id
+from ecoutify_win.core.catalog import Catalog, _seconds, looks_like_music, track_from_ytmusic
+from ecoutify_win.core.models import Playlist, Track, find_video_link, normalize_url, video_id
 from ecoutify_win.core.recommender import recommend
 from ecoutify_win.core.store import Store, track_from_file
 from ecoutify_win.services.updater import parse_release
@@ -17,6 +17,35 @@ def track(vid=VID, title="Never Gonna Give You Up", artist="Rick Astley", durati
 def test_url_normalisation():
     assert normalize_url(f"https://music.youtube.com/watch?v={VID}&list=x") == f"https://www.youtube.com/watch?v={VID}"
     assert video_id("https://example.com/") is None
+
+
+def test_video_links_are_recognised():
+    canonical = f"https://www.youtube.com/watch?v={VID}"
+    for link in (
+        f"https://www.youtube.com/watch?v={VID}", f"https://m.youtube.com/watch?app=desktop&v={VID}&t=42s",
+        f"https://music.youtube.com/watch?v={VID}&list=RDAMVM{VID}", f"https://youtu.be/{VID}?si=abc",
+        f"youtu.be/{VID}", f"https://www.youtube.com/shorts/{VID}", f"https://www.youtube.com/live/{VID}?si=x",
+        f"Regarde : https://youtu.be/{VID} !",
+    ):
+        assert find_video_link(link) == canonical, link
+    for text in ("rick astley", "https://www.youtube.com/playlist?list=PL1234567890ABC", "https://www.youtube.com/@RickAstley",
+                 f"https://example.com/watch?v={VID}", f"https://youtu.be/{VID}toolong"):
+        assert find_video_link(text) is None, text
+
+
+def test_searching_a_link_gives_that_video(monkeypatch):
+    catalog = Catalog()
+    asked = []
+
+    def extract(url):
+        asked.append(url)
+        return {"title": "Live session (Official Video)", "channel": "Rick AstleyVEVO", "duration": 1234.0,
+                "url": "https://audio.example/x", "ext": "m4a"}
+
+    monkeypatch.setattr(catalog, "_extract", extract)
+    assert catalog.search(f"https://youtu.be/{VID}?si=abc") == [track(title="Live session", artist="Rick Astley", duration=1234)]
+    assert catalog.audio_source(f"https://www.youtube.com/watch?v={VID}").url == "https://audio.example/x"
+    assert len(asked) == 1  # playing it does not ask YouTube again
 
 
 def test_file_naming_matches_android(tmp_path):

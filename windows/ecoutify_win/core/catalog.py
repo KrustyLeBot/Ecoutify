@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from .models import Track, normalize_url, video_id, watch_url
+from .models import Track, find_video_link, normalize_url, video_id, watch_url
 
 MAX_IMPORT = 300
 
@@ -100,6 +100,10 @@ class Catalog:
 
     # --- YouTube Music ---
     def search(self, query: str) -> list[Track]:
+        """Songs matching the query; a video link gives that one video."""
+        link = find_video_link(query)
+        if link:
+            return [self.video(link)]
         results = self.yt.search(query, filter="songs", limit=25)
         return [t for t in (track_from_ytmusic(r) for r in results) if t]
 
@@ -140,9 +144,26 @@ class Catalog:
         cached = self._sources.get(url)
         if cached and cached[0] > time.time():
             return cached[1]
+        return self._remember_source(url, self._extract(url))
+
+    def video(self, url: str) -> Track:
+        """Any YouTube video (not only songs) as a track; its audio source is cached, ready to play."""
+        info = self._extract(url)
+        self._remember_source(url, info)
+        artist = info.get("channel") or info.get("uploader") or ""
+        return Track(
+            url=url,
+            title=_clean_title(info.get("title") or ""),
+            artist=artist.removesuffix(" - Topic").removesuffix("VEVO").strip(),
+            duration=int(info.get("duration") or 0),
+        )
+
+    def _extract(self, url: str) -> dict:
         from yt_dlp import YoutubeDL
         with YoutubeDL(self._options(skip_download=True)) as ydl:
-            info = ydl.extract_info(url, download=False)
+            return ydl.extract_info(url, download=False)
+
+    def _remember_source(self, url: str, info: dict) -> AudioSource:
         source = AudioSource(info["url"], info.get("ext") or "m4a", info.get("http_headers") or {})
         self._sources[url] = (time.time() + 2 * 3600, source)
         return source
