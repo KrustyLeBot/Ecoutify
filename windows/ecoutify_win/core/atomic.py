@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import time
 import uuid
 from pathlib import Path
 
@@ -15,6 +16,18 @@ def is_temp(name: str) -> bool:
     return name.startswith(".") and (".synctmp-" in name or name.endswith(".tmp"))
 
 
+def _replace(tmp: Path, target: Path) -> None:
+    """os.replace, tried again for about a second: Windows refuses it while another program
+    (antivirus, indexer, sync) has the target open, which only lasts a moment."""
+    for delay in (0.02, 0.05, 0.1, 0.2, 0.3, 0.4):
+        try:
+            os.replace(tmp, target)
+            return
+        except PermissionError:
+            time.sleep(delay)
+    os.replace(tmp, target)
+
+
 def write_bytes(target: Path, data: bytes) -> None:
     """Writes to a temporary in the same folder, flushed to disk, then renamed over target
     (also atomic on an SMB share). The temporary is removed on error."""
@@ -26,7 +39,7 @@ def write_bytes(target: Path, data: bytes) -> None:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, target)
+        _replace(tmp, target)
     except BaseException:
         try:
             tmp.unlink()
@@ -50,7 +63,6 @@ def read_json(path: Path):
     """Parsed content of path, None when missing. A sync may be replacing the file: a parse
     failure is retried once before the file is declared unreadable (UnreadableFile)."""
     import json
-    import time
 
     for attempt in range(2):
         try:
