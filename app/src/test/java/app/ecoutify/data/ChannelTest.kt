@@ -44,6 +44,13 @@ class ChannelTest {
             // In French: otherwise YouTube also translates the titles to English.
             assertTrue(first.videos.first().published.orEmpty().startsWith("il y a", ignoreCase = true))
         }
-        println("LIVE music: " + catalog.search("Daft Punk One More Time").take(3).joinToString { "${it.artist} - ${it.title}" })
+        val songs = catalog.search("Daft Punk One More Time")
+        println("LIVE music: " + songs.take(3).joinToString { "${it.artist} - ${it.title}" })
+        assertTrue(songs.isNotEmpty())
+        // Reported only: YouTube often refuses audio to the servers of a CI, songs and videos alike.
+        val video = catalog.channelVideos(catalog.searchChannels("Hit the Road").first()).videos.first().track
+        for (track in listOf(songs.first(), video)) {
+            println("LIVE audio of ${track.title}: " + runCatching { catalog.audioStream(track.url).second }.getOrElse { it.toString() })
+        }
     }
 }

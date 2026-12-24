@@ -74,6 +74,7 @@ class SearchPage(QWidget):
         self.table.play_requested.connect(ctx.player.play_queue)
         self.modes = QTabWidget()
         self.modes.setDocumentMode(True)
+        self.modes.tabBar().setDrawBase(False)
         self.modes.addTab(self.table, "Musique")
         self.modes.addTab(self._channels_tab(), "Chaînes")
         self.modes.currentChanged.connect(self._mode_changed)

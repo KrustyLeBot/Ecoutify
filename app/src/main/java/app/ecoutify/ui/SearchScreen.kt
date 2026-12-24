@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -98,6 +99,7 @@ private fun MicButton(vm: MainViewModel) {
 @Composable
 private fun SearchField(vm: MainViewModel, modifier: Modifier) {
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     OutlinedTextField(
         value = vm.query,
         onValueChange = { vm.query = it },
@@ -118,7 +120,9 @@ private fun SearchField(vm: MainViewModel, modifier: Modifier) {
         },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = {
-            focus.clearFocus() // closes the keyboard, which would hide the results
+            // The keyboard would hide the results.
+            keyboard?.hide()
+            focus.clearFocus()
             vm.search()
         }),
     )
