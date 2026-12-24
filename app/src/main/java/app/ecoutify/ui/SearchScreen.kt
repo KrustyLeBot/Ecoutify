@@ -51,7 +51,7 @@ internal fun SearchScreen(vm: MainViewModel) {
             return@BoxWithConstraints
         }
         Column(Modifier.fillMaxSize()) {
-            SearchHeader(vm)
+            SearchHeader(vm, oneLine = twoPanes || LocalShortWindow.current)
             if (!vm.online) EmptyHint("La recherche nécessite une connexion.")
             when {
                 vm.searchMode == SearchMode.MUSIC -> MusicResults(vm)
@@ -66,10 +66,10 @@ internal fun SearchScreen(vm: MainViewModel) {
     }
 }
 
-/** Title, search field and the music / channels switch; all on one line when the window is short. */
+/** Title, search field and the music / channels switch; [oneLine] (wide or short window) leaves more room to the results. */
 @Composable
-private fun SearchHeader(vm: MainViewModel) {
-    if (LocalShortWindow.current) {
+private fun SearchHeader(vm: MainViewModel, oneLine: Boolean) {
+    if (oneLine) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
