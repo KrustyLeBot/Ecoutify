@@ -4,7 +4,6 @@ import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.ListExtractor.InfoItemsPage
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabExtractor
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
@@ -62,11 +61,15 @@ class Catalog(downloader: OkHttpDownloader) {
      * and keeps apart from shorts. A channel that only streams has its past streams listed instead.
      */
     fun channelVideos(channel: Channel): ChannelPage {
-        val tabs = ChannelInfo.getInfo(youtube, channel.url).tabs
+        // Extractors ask YouTube in English by default, and YouTube then translates the titles. The channel page
+        // needs French too: the videos tab takes its first videos from it.
+        val channelExtractor = youtube.getChannelExtractor(channel.url)
+        channelExtractor.forceLocalization(FRENCH)
+        channelExtractor.fetchPage()
+        val tabs = channelExtractor.tabs
         fun open(name: String): ChannelPage? {
             val tab = tabs.firstOrNull { name in it.contentFilters } ?: return null
             val extractor = youtube.getChannelTabExtractor(tab)
-            // The extractor asks YouTube in English by default, and YouTube then translates the titles.
             extractor.forceLocalization(FRENCH)
             extractor.fetchPage()
             return channelPage(channel, extractor, extractor.initialPage)
