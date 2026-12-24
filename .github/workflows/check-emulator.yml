@@ -60,10 +60,24 @@ jobs:
           target: google_apis
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: python3 tools/check_emulator.py app/build/outputs/apk/release/app-release.apk shots ${{ matrix.screen }}
+          script: python3 -u tools/check_emulator.py app/build/outputs/apk/release/app-release.apk shots ${{ matrix.screen }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: screens-${{ matrix.screen }}
           path: shots
           retention-days: 7
+      - name: Small copies in the log (base64), for tools that only read logs
+        if: always()
+        run: |
+          pip install -q pillow
+          python3 - <<'PY'
+          import base64, glob, io
+          from PIL import Image
+          for f in sorted(glob.glob("shots/*.png")):
+              im = Image.open(f).convert("RGB")
+              im.thumbnail((1000, 1000))
+              out = io.BytesIO()
+              im.save(out, "JPEG", quality=72)
+              print("SHOT", f.split("/")[-1][:-4], base64.b64encode(out.getvalue()).decode())
+          PY
